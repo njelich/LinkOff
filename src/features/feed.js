@@ -11,6 +11,7 @@ import {
   LINKS_KEYWORD,
   OTHER_REACTIONS_KEYWORDS,
   POLLS_KEYWORD,
+  POST_CONTENT_SELECTOR,
   POST_SELECTOR,
   PROMOTED_KEYWORD,
   RECENT_OPTION_SELECTOR,
@@ -30,8 +31,10 @@ import {
 let runs = 0
 let feedInterval
 let postCountPrompted = false
-let feedKeywords = []
-let oldFeedKeywords = []
+let baseFeedKeywords = []
+let oldBaseFeedKeywords = []
+let customFeedKeywords = []
+let oldCustomFeedKeywords = []
 
 const handleSortByRecent = async (checkNeedUpdate) => {
   if (!checkNeedUpdate('sort-by-recent', true)) return
@@ -136,9 +139,8 @@ const handleAgeFiltering = (keywords, age) => {
   }
 }
 
-const getFeedKeywords = (config) => {
-  const keywords =
-    config['feed-keywords'] === '' ? [] : config['feed-keywords'].split(',')
+const getBaseFeedKeywords = (config) => {
+  const keywords = []
 
   const hideByAge = config['hide-by-age']
 
@@ -161,17 +163,22 @@ const getFeedKeywords = (config) => {
   if (config['hide-by-people']) keywords.push(BY_PEOPLE_KEYWORD)
   if (config['hide-suggested']) keywords.push(SUGGESTED_KEYWORD)
 
-  console.log('LinkOff: Current feed keywords are', keywords)
+  console.log('LinkOff: Current base feed keywords are', keywords)
 
   return keywords
 }
 
-const blockPostsByKeywords = (keywords, mode, disablePostCount) => {
-  if (oldFeedKeywords.some((kw) => !keywords.includes(kw))) {
+const getCustomFeedKeywords = (config) => {
+  return config['feed-keywords'] === '' ? [] : config['feed-keywords'].split(',')
+}
+
+const blockPostsByKeywords = (baseKeywords, customKeywords, contentOnly, mode, disablePostCount) => {
+  if (oldBaseFeedKeywords.some((kw) => !baseKeywords.includes(kw)) || oldCustomFeedKeywords.some((kw) => !customKeywords.includes(kw))) {
     resetShownPosts()
   }
 
-  oldFeedKeywords = keywords
+  oldBaseFeedKeywords = baseKeywords
+  oldCustomFeedKeywords = customKeywords
 
   let posts
 
@@ -185,11 +192,13 @@ const blockPostsByKeywords = (keywords, mode, disablePostCount) => {
     // Filter only if there are enough posts to load more
     if (posts.length > 5 || mode == 'dim') {
       posts.forEach((post) => {
-        const keywordIndex = keywords.findIndex(
-          (keyword) => post.outerHTML.indexOf(keyword) !== -1
-        )
+        const postHtml = post.outerHTML
+        const customTarget = contentOnly ? post.querySelector(POST_CONTENT_SELECTOR)?.textContent ?? '' : postHtml
 
-        if (keywordIndex === -1) {
+        const matchesBase = baseKeywords.some((keyword) => postHtml.includes(keyword))
+        const matchesCustom = customKeywords.some((keyword) => customTarget.includes(keyword))
+
+        if (!matchesBase && !matchesCustom) {
           removeHideClasses(post)
           post.dataset.hidden = false
         } else {
@@ -206,7 +215,7 @@ const blockPostsByKeywords = (keywords, mode, disablePostCount) => {
     }
   }
 
-  if (keywords.length)
+  if (baseKeywords.length || customKeywords.length)
     feedInterval = setInterval(() => {
       runBlockPosts()
       runs++
@@ -244,7 +253,7 @@ const handleFilterFeed = (mode, config) => {
 
   resetBlockedPosts()
   clearInterval(feedInterval)
-  blockPostsByKeywords(feedKeywords, mode, config['disable-postcount-prompt'])
+  blockPostsByKeywords(baseFeedKeywords, customFeedKeywords, config['hide-from-post-content'], mode, config['disable-postcount-prompt'])
 }
 
 export default (checkNeedUpdate, enabled, mode, config) => {
@@ -263,9 +272,10 @@ export default (checkNeedUpdate, enabled, mode, config) => {
 
   handleSortByRecent(checkNeedUpdate)
 
-  feedKeywords = getFeedKeywords(config)
+  baseFeedKeywords = getBaseFeedKeywords(config)
+  customFeedKeywords = getCustomFeedKeywords(config)
 
-  if (feedKeywords !== oldFeedKeywords) {
+  if (baseFeedKeywords !== oldBaseFeedKeywords || customFeedKeywords !== oldCustomFeedKeywords) {
     handleFilterFeed(mode, config)
   }
 }
